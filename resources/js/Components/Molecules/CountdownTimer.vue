@@ -5,11 +5,15 @@ import Icon from '@/Components/Atoms/Icon.vue';
 const LOW_TIME_MS = 5 * 60 * 1000;
 
 const props = defineProps({
-    startTime: String, // ISO string from server
-    durationHours: {
-        type: Number,
-        default: 90
-    }
+    // ISO strings from the server: when time runs out, and the server's clock when the page was rendered
+    deadline: {
+        type: String,
+        required: true,
+    },
+    serverTime: {
+        type: String,
+        required: true,
+    },
 });
 
 const emit = defineEmits(['timeout']);
@@ -17,10 +21,13 @@ const emit = defineEmits(['timeout']);
 const timeLeft = ref(0);
 let timer = null;
 
+// The student's device clock can be wrong. Measure how far it is from the server once,
+// then count down against server time so every student gets the same deadline.
+const clockOffset = new Date(props.serverTime).getTime() - Date.now();
+
 const calculateTimeLeft = () => {
-    const start = new Date(props.startTime).getTime();
-    const end = start + (props.durationHours * 60 * 60 * 1000);
-    const now = new Date().getTime();
+    const end = new Date(props.deadline).getTime();
+    const now = Date.now() + clockOffset;
     const diff = end - now;
 
     if (diff <= 0) {

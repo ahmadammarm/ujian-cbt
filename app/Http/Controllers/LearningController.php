@@ -85,7 +85,12 @@ class LearningController extends Controller
             abort(403);
         }
 
-        if ($this->assessmentService->isExpired($assessment)) {
+        // A finished attempt is read-only: show its result instead of reopening it.
+        if ($this->assessmentService->isFinished($assessment)) {
+            return redirect()->route('dashboard.learning.report', ['assessmentId' => $assessment->id]);
+        }
+
+        if ($this->assessmentService->isTimeUp($assessment)) {
             $this->assessmentService->finishAttempt($assessment, [], 0, StudentAssessment::REASON_TIMEOUT);
 
             return redirect()->route('dashboard.learning.report', ['assessmentId' => $assessment->id]);
@@ -94,7 +99,9 @@ class LearningController extends Controller
         return Inertia::render('Student/Assessment/Take', [
             'course' => $course,
             'assessment' => $assessment,
-            'serverTime' => now(),
+            'savedAnswers' => (object) $this->assessmentService->savedAnswers($assessment),
+            'deadline' => $this->assessmentService->deadline($assessment)->toIso8601String(),
+            'serverTime' => now()->toIso8601String(),
             'maxViolationsAllowed' => StudentAssessment::MAX_VIOLATIONS_ALLOWED,
         ]);
     }

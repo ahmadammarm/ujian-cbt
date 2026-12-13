@@ -16,6 +16,12 @@ import ProctoringModal from '@/Components/Organisms/ProctoringModal.vue';
 const props = defineProps({
     course: Object,
     assessment: Object,
+    // Answers already saved on the server, keyed by question id
+    savedAnswers: {
+        type: Object,
+        default: () => ({}),
+    },
+    deadline: String,
     serverTime: String,
     maxViolationsAllowed: {
         type: Number,
@@ -159,11 +165,12 @@ const preventDefaultAction = (e) => {
 };
 
 onMounted(() => {
-    // Restore answers and index from localStorage
+    // Restore answers: the server copy first, then anything newer kept in this browser
+    answers.value = { ...props.savedAnswers };
     const savedProgress = localStorage.getItem(storageKey.value);
     if (savedProgress) {
         try {
-            answers.value = JSON.parse(savedProgress);
+            answers.value = { ...answers.value, ...JSON.parse(savedProgress) };
         } catch (e) {
             console.error('Gagal memuat progres ujian tersimpan', e);
         }
@@ -231,13 +238,20 @@ const totalAnswered = computed(() => {
 });
 
 const handleSaveAnswer = (answer) => {
+    const questionId = currentQuestion.value.id;
     isSaving.value = true;
-    answers.value[currentQuestion.value.id] = answer;
-    // Persist to localStorage
+    answers.value[questionId] = answer;
+    // Keep a local copy for refreshes, and autosave to the server so a lost device loses nothing
     localStorage.setItem(storageKey.value, JSON.stringify(answers.value));
-    setTimeout(() => {
-        isSaving.value = false;
-    }, 400);
+
+    axios.post(route('dashboard.learning.answer', [props.assessment.id, questionId]), { answer })
+        .catch((err) => {
+            // The local copy is still sent with the final submission
+            console.warn('Jawaban belum tersimpan ke server, akan dikirim saat ujian diselesaikan:', err);
+        })
+        .finally(() => {
+            isSaving.value = false;
+        });
 };
 
 const handleTimeout = () => {
@@ -346,8 +360,8 @@ const isLastQuestion = computed(() => currentQuestionIndex.value >= props.course
                 </div>
 
                 <CountdownTimer
-                    :startTime="assessment.started_at"
-                    :durationHours="90"
+                    :deadline="deadline"
+                    :serverTime="serverTime"
                     @timeout="handleTimeout"
                 />
 

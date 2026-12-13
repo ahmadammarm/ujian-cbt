@@ -2,11 +2,12 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\StudentAssessment;
+use App\Exceptions\AssessmentClosedException;
+use App\Http\Requests\Student\StoreStudentAnswerRequest;
 use App\Models\CourseQuestion;
+use App\Models\StudentAssessment;
 use App\Services\AssessmentService;
-use Illuminate\Http\Request;
-use App\Http\Controllers\Controller;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Auth;
 
 class StudentAnswerController extends Controller
@@ -16,18 +17,13 @@ class StudentAnswerController extends Controller
     ) {}
 
     /**
-     * Store a student's answer for a specific question in an assessment.
+     * Autosave one answer while the student works, so progress survives a lost device or cleared storage.
      */
-    public function store(Request $request, $assessmentId, $questionId)
+    public function store(StoreStudentAnswerRequest $request, $assessmentId, $questionId): JsonResponse
     {
-        $request->validate([
-            'answer' => 'required|string',
-        ]);
-
         $assessment = StudentAssessment::findOrFail($assessmentId);
         $question = CourseQuestion::findOrFail($questionId);
 
-        // Phase 1: Access Control & Validation
         if ($assessment->user_id !== Auth::id()) {
             abort(403, 'Unauthorized action.');
         }
@@ -37,10 +33,11 @@ class StudentAnswerController extends Controller
         }
 
         try {
-            $this->assessmentService->saveAnswer($assessment, $question, $request->answer);
-            return back()->with('success', 'Jawaban tersimpan.');
-        } catch (\Exception $e) {
-            return back()->withErrors(['error' => $e->getMessage()]);
+            $this->assessmentService->saveAnswer($assessment, $question, $request->validated('answer'));
+        } catch (AssessmentClosedException $e) {
+            return response()->json(['message' => $e->getMessage()], 409);
         }
+
+        return response()->json(['saved' => true]);
     }
 }

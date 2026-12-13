@@ -106,15 +106,16 @@ The whole app (landing, auth, student portal, exam, teacher workspace) uses one 
   - **Graduated Penalty Tolerance**: Up to 3 warning dialogs with backdrop blur lock. Exceeding tolerance (violation 4) automatically triggers submission with reason `violation_limit`.
   - **Cheating & Inspection Prevention**: Blocks DevTools shortcuts (F12, Ctrl+Shift+I/J/C, Ctrl+U, Ctrl+S, Ctrl+P), disables right-click context menu, prevents copy/cut/paste, and applies CSS `select-none`.
   - **Answer Integrity**: Question payloads exclude `is_correct` answer keys (`$query->select('id', 'course_question_id', 'answer')`), preventing inspection in browser network logs.
-  - **Answer Persistence**: `Take.vue` keeps answers, current question index, violation count, and the started flag in `localStorage` (`assessment_progress_{id}`, `assessment_index_{id}`, `assessment_violations_{id}`, `assessment_started_{id}`) and sends all answers on submit. The per-answer route (`StudentAnswerController::store`, `throttle:60,1`) exists but is not called by the frontend.
-  - **Single Submission**: `submitExam()` returns early while a submission is in flight, so timeout, violation limit, and manual submit cannot post twice. Only one `CountdownTimer` is mounted.
+  - **Answer Persistence**: `Take.vue` autosaves each answer to the server (`StudentAnswerController::store`, `StoreStudentAnswerRequest`, `throttle:60,1`, JSON response, `409` once the attempt is closed) and also keeps answers, current question index, violation count, and the started flag in `localStorage` (`assessment_progress_{id}`, `assessment_index_{id}`, `assessment_violations_{id}`, `assessment_started_{id}`). On load, the page merges the server copy (`savedAnswers` prop) with the local one, and all answers are sent again on submit.
+  - **Exam Duration**: `StudentAssessment::EXAM_DURATION_MINUTES` (90) from `started_at`. The server sends `deadline` and `serverTime`; `CountdownTimer` counts down against server time (corrects the device clock offset). Answers are accepted until `SUBMISSION_GRACE_SECONDS` (120) after the deadline; later payloads are ignored, but autosaved answers still count.
+  - **Single Submission**: `submitExam()` returns early while a submission is in flight, and on the server `finishAttempt()` locks the row and returns an already finished attempt unchanged, so a second submission can never overwrite the score or reason. Opening the exam URL of a finished attempt redirects to its result. Only one `CountdownTimer` is mounted.
   - **Submission Confirmation**: `ExamSubmitModal.vue` shows answered vs. unanswered counts and percentage, with a warning when questions are still empty.
-  - **Completion & Scoring**: `finishAttempt()` scores `correct / total questions × 100` (falls back to 50 only when a course has no questions) inside a database transaction (`throttle:10,1`), setting `finished_at`.
+  - **Completion & Scoring**: `finishAttempt()` scores `correct / total questions × 100` via `calculateScore()` (two queries regardless of question count; `EMPTY_COURSE_QUESTION_COUNT` = 50 only when a course has no questions) inside a database transaction (`throttle:10,1`), setting `finished_at`.
   - **Rapport Evaluation**: Delivered via `learning_rapport()` (`Result.vue`), presenting final score, pass/fail status (KKM 70%), elapsed duration, and proctoring violation logs.
 
 ### Service Layer Pattern
 - Controllers are thin and delegate domain logic and database transactions to `app/Services/`:
-  - `AssessmentService`: Test attempt lifecycle, violation recording, answer persistence, score calculation, expiry checking.
+  - `AssessmentService`: Test attempt lifecycle, violation recording, answer autosave and restore, score calculation, deadline and time-up checks (`AssessmentClosedException` when an attempt no longer accepts answers).
   - `CourseService`: Course lifecycle and cover image storage in `storage/app/public/course_covers`.
   - `CourseQuestionService`: Question and multiple-choice answers creation/updates.
   - `StudentService`: Student listing, search filters, pagination, and suspension toggling (`is_active`).
